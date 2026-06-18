@@ -1,6 +1,7 @@
 mod app;
 mod config;
 mod hosts;
+mod tray;
 mod ui;
 
 use iced::{Size, Task};
@@ -10,6 +11,7 @@ pub enum AppError {
     Io(String),
     Config(String),
     Parse(String),
+    Tray(String),
 }
 
 impl std::fmt::Display for AppError {
@@ -18,6 +20,7 @@ impl std::fmt::Display for AppError {
             AppError::Io(s) => write!(f, "IO error: {s}"),
             AppError::Config(s) => write!(f, "Config error: {s}"),
             AppError::Parse(s) => write!(f, "Parse error: {s}"),
+            AppError::Tray(s) => write!(f, "Tray error: {s}"),
         }
     }
 }
@@ -25,6 +28,7 @@ impl std::fmt::Display for AppError {
 fn main() -> iced::Result {
     iced::application("HostForge", app::update, app::view)
         .theme(app::theme)
+        .subscription(app::subscription)
         .window_size(Size::new(1200.0, 750.0))
         .run_with(|| {
             let state = app::AppState::new().unwrap_or_else(|e| {

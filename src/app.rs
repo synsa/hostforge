@@ -1,10 +1,11 @@
 use iced::widget::row;
-use iced::{Element, Task, Theme};
+use iced::{Element, Subscription, Task, Theme};
 use uuid::Uuid;
 
 use crate::config::store::{self, HostGroup, HostProfile};
 use crate::hosts::parser::HostEntry;
 use crate::hosts::{platform, writer};
+use crate::tray::{self, TrayAction};
 use crate::ui::{activity_rail, content, sidebar};
 use crate::AppError;
 
@@ -24,6 +25,8 @@ pub struct AppState {
     pub selected: Selection,
     pub hosts_writable: bool,
     pub sidebar_visible: bool,
+    pub window_visible: bool,
+    pub tray: Option<tray::Tray>,
 }
 
 #[derive(Debug, Clone)]
@@ -41,6 +44,9 @@ pub enum Message {
     OpenSettings,
     AddProfile,
     HostsWritten(Result<(), String>),
+    TrayToggleWindow,
+    TrayQuit,
+    PollTray,
 }
 
 impl AppState {
@@ -50,7 +56,15 @@ impl AppState {
         let parsed = crate::hosts::parser::parse_hosts_file(&hosts_path)?;
         let hosts_writable = platform::is_writable();
 
-        let state = AppState {
+        let tray = match tray::Tray::new() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                eprintln!("Warning: failed to create system tray: {e}");
+                None
+            }
+        };
+
+        Ok(AppState {
             system_entries: parsed.system_entries,
             groups: config.groups,
             root_profiles: config.root_profiles,
@@ -58,9 +72,9 @@ impl AppState {
             selected: Selection::SystemHosts,
             hosts_writable,
             sidebar_visible: true,
-        };
-
-        Ok(state)
+            window_visible: true,
+            tray,
+        })
     }
 
     fn persist_config(&self) {
@@ -163,9 +177,7 @@ pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
                 }
             }
             if !found {
-                if let Some(profile) =
-                    state.root_profiles.iter_mut().find(|p| p.id == id)
-                {
+                if let Some(profile) = state.root_profiles.iter_mut().find(|p| p.id == id) {
                     profile.enabled = !profile.enabled;
                 }
             }
@@ -185,6 +197,57 @@ pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
         Message::ToggleSidebar => {
             state.sidebar_visible = !state.sidebar_visible;
         }
+        Message::PollTray => {
+            if let Some(tray) = &state.tray {
+                let actions = tray::poll_events(tray);
+                let mut tasks: Vec<Task<Message>> = Vec::new();
+                for action in actions {
+                    match action {
+                        TrayAction::ToggleWindow => {
+                            state.window_visible = !state.window_visible;
+                            let visible = state.window_visible;
+                            tasks.push(iced::window::get_oldest().then(move |id| {
+                                if let Some(id) = id {
+                                    let mode = if visible {
+                                        iced::window::Mode::Windowed
+                                    } else {
+                                        iced::window::Mode::Hidden
+                                    };
+                                    iced::window::change_mode(id, mode)
+                                } else {
+                                    Task::none()
+                                }
+                            }));
+                        }
+                        TrayAction::Quit => {
+                            return iced::exit();
+                        }
+                    }
+                }
+                if !tasks.is_empty() {
+                    return Task::batch(tasks);
+                }
+            }
+        }
+        Message::TrayToggleWindow => {
+            state.window_visible = !state.window_visible;
+            let visible = state.window_visible;
+            return iced::window::get_oldest().then(move |id| {
+                if let Some(id) = id {
+                    let mode = if visible {
+                        iced::window::Mode::Windowed
+                    } else {
+                        iced::window::Mode::Hidden
+                    };
+                    iced::window::change_mode(id, mode)
+                } else {
+                    Task::none()
+                }
+            });
+        }
+        Message::TrayQuit => {
+            return iced::exit();
+        }
         Message::AddProfile
         | Message::OpenSearch
         | Message::OpenHistory
@@ -193,6 +256,10 @@ pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
     }
 
     Task::none()
+}
+
+pub fn subscription(_state: &AppState) -> Subscription<Message> {
+    iced::time::every(std::time::Duration::from_millis(100)).map(|_| Message::PollTray)
 }
 
 pub fn view(state: &AppState) -> Element<'_, Message> {
