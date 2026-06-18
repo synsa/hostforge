@@ -5,6 +5,7 @@ mod tray;
 mod ui;
 
 use iced::{Size, Task};
+use ui::icons;
 
 #[derive(Debug)]
 pub enum AppError {
@@ -30,6 +31,7 @@ fn main() -> iced::Result {
         .theme(app::theme)
         .subscription(app::subscription)
         .window_size(Size::new(1200.0, 750.0))
+        .font(icons::PHOSPHOR_FONT_BYTES)
         .run_with(|| {
             let state = app::AppState::new().unwrap_or_else(|e| {
                 eprintln!("Failed to initialize app state: {e}");

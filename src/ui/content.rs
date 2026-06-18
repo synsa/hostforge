@@ -1,6 +1,8 @@
 use iced::widget::{column, container, row, scrollable, text, Space};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
 
+use crate::ui::icons::{self, PHOSPHOR};
+
 use crate::app::{AppState, Message, Selection};
 use crate::hosts::parser::HostEntry;
 use crate::ui::theme as col;
@@ -41,55 +43,60 @@ fn line_color(kind: LineKind) -> Color {
     }
 }
 
-fn render_lines<'a>(entries: &'a [HostEntry]) -> Element<'a, Message> {
+fn gutter<'a>(entries: &'a [HostEntry]) -> Element<'a, Message> {
     let mono = Font::MONOSPACE;
-
-    let mut numbers_col: Vec<Element<'a, Message>> = Vec::new();
-    let mut content_col: Vec<Element<'a, Message>> = Vec::new();
-
-    for (i, entry) in entries.iter().enumerate() {
-        let lineno = i + 1;
-        let kind = classify(&entry.raw_line);
-        let color = line_color(kind);
-
-        numbers_col.push(
-            text(format!("{lineno:>4}"))
+    let numbers: Vec<Element<'a, Message>> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, _)| {
+            text(format!("{:>4}", i + 1))
                 .size(13)
                 .font(mono)
                 .color(col::COLOR_GUTTER_TEXT)
-                .into(),
-        );
+                .into()
+        })
+        .collect();
 
-        content_col.push(
-            text(entry.raw_line.as_str())
-                .size(13)
-                .font(mono)
-                .color(color)
-                .into(),
-        );
-    }
-
-    let gutter = container(
-        column(numbers_col).spacing(2),
+    container(
+        scrollable(column(numbers).spacing(2))
+            .height(Length::Fill),
     )
     .width(44)
-    .padding(Padding::from([4, 8]))
+    .height(Length::Fill)
+    .padding(Padding::from([4, 4]))
     .style(|_theme| iced::widget::container::Style {
-        background: Some(Background::Color(col::BG_CONTENT)),
+        background: Some(Background::Color(col::BG_RAIL)),
         border: Border {
             color: col::COLOR_GUTTER_DIVIDER,
             width: 1.0,
             radius: 0.0.into(),
         },
         ..Default::default()
-    });
+    })
+    .into()
+}
 
-    let code = container(
-        column(content_col).spacing(2),
+fn code_area<'a>(entries: &'a [HostEntry]) -> Element<'a, Message> {
+    let mono = Font::MONOSPACE;
+    let lines: Vec<Element<'a, Message>> = entries
+        .iter()
+        .map(|entry| {
+            let kind = classify(&entry.raw_line);
+            let color = line_color(kind);
+            text(entry.raw_line.as_str())
+                .size(13)
+                .font(mono)
+                .color(color)
+                .into()
+        })
+        .collect();
+
+    scrollable(
+        container(column(lines).spacing(2))
+            .padding(Padding::from([4, 16])),
     )
-    .padding(Padding::from([4, 16]));
-
-    row![gutter, code].into()
+    .height(Length::Fill)
+    .into()
 }
 
 fn status_bar<'a>(entries: &'a [HostEntry], read_only: bool) -> Element<'a, Message> {
@@ -141,7 +148,7 @@ fn title_bar<'a>(title: &'a str, read_only: bool) -> Element<'a, Message> {
     };
 
     let sidebar_toggle = iced::widget::button(
-        text("⊟").size(16).color(col::COLOR_ICON_DEFAULT),
+        text(icons::ICON_SIDEBAR).font(PHOSPHOR).size(18).color(col::COLOR_ICON_DEFAULT),
     )
     .on_press(Message::ToggleSidebar)
     .style(|_theme, _status| iced::widget::button::Style {
@@ -207,11 +214,11 @@ pub fn view<'a>(state: &'a AppState) -> Element<'a, Message> {
         Selection::Trashcan => ("Trashcan", [].as_slice(), false),
     };
 
-    let scrollable_content = scrollable(render_lines(entries)).height(Length::Fill);
+    let body = row![gutter(entries), code_area(entries)].height(Length::Fill);
 
     column![
         title_bar(title, read_only),
-        scrollable_content,
+        body,
         status_bar(entries, read_only),
     ]
     .into()
