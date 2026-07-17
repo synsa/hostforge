@@ -4,7 +4,7 @@ mod hosts;
 mod tray;
 mod ui;
 
-use iced::{Size, Task};
+use iced::{window, Size, Task};
 use ui::icons;
 
 #[derive(Debug)]
@@ -30,7 +30,11 @@ fn main() -> iced::Result {
     iced::application("HostForge", app::update, app::view)
         .theme(app::theme)
         .subscription(app::subscription)
-        .window_size(Size::new(1200.0, 750.0))
+        .window(window::Settings {
+            size: Size::new(1200.0, 750.0),
+            exit_on_close_request: false,
+            ..Default::default()
+        })
         .font(icons::PHOSPHOR_FONT_BYTES)
         .run_with(|| {
             let state = app::AppState::new().unwrap_or_else(|e| {

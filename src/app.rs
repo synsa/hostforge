@@ -1,13 +1,20 @@
 use iced::widget::row;
-use iced::{Element, Subscription, Task, Theme};
+use iced::window::{self, Id as WindowId};
+use iced::{Element, Event, Point, Size, Subscription, Task, Theme};
 use uuid::Uuid;
 
 use crate::config::store::{self, HostGroup, HostProfile};
 use crate::hosts::parser::HostEntry;
 use crate::hosts::{platform, writer};
 use crate::tray::{self, TrayAction};
-use crate::ui::{activity_rail, content, sidebar};
+use crate::ui::{activity_rail, content, mini, sidebar};
 use crate::AppError;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WindowMode {
+    Full,
+    Mini,
+}
 
 #[derive(Debug, Clone)]
 pub enum Selection {
@@ -25,6 +32,7 @@ pub struct AppState {
     pub selected: Selection,
     pub hosts_writable: bool,
     pub sidebar_visible: bool,
+    pub window_mode: WindowMode,
     pub window_visible: bool,
     pub tray: Option<tray::Tray>,
 }
@@ -44,10 +52,17 @@ pub enum Message {
     OpenSettings,
     AddProfile,
     HostsWritten(Result<(), String>),
-    TrayToggleWindow,
+    // Window / tray
+    OpenFullApp,
+    TrayIconClicked,   // toggle mini popup
+    TrayMenuShowHide,  // toggle main window visibility
     TrayQuit,
     PollTray,
+    WindowCloseRequested(WindowId),
 }
+
+const FULL_SIZE: Size = Size::new(1200.0, 750.0);
+const MINI_SIZE: Size = Size::new(300.0, 480.0);
 
 impl AppState {
     pub fn new() -> Result<Self, AppError> {
@@ -72,6 +87,7 @@ impl AppState {
             selected: Selection::SystemHosts,
             hosts_writable,
             sidebar_visible: true,
+            window_mode: WindowMode::Full,
             window_visible: true,
             tray,
         })
@@ -145,6 +161,16 @@ impl AppState {
     }
 }
 
+fn with_main_window(f: impl Fn(WindowId) -> Task<Message> + Send + 'static) -> Task<Message> {
+    window::get_oldest().then(move |id| {
+        if let Some(id) = id {
+            f(id)
+        } else {
+            Task::none()
+        }
+    })
+}
+
 pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
     match message {
         Message::SelectSystemHosts => {
@@ -177,8 +203,8 @@ pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
                 }
             }
             if !found {
-                if let Some(profile) = state.root_profiles.iter_mut().find(|p| p.id == id) {
-                    profile.enabled = !profile.enabled;
+                if let Some(p) = state.root_profiles.iter_mut().find(|p| p.id == id) {
+                    p.enabled = !p.enabled;
                 }
             }
             state.persist_config();
@@ -197,31 +223,76 @@ pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
         Message::ToggleSidebar => {
             state.sidebar_visible = !state.sidebar_visible;
         }
+
+        // Tray icon click → toggle mini mode
+        Message::TrayIconClicked => {
+            if state.window_mode == WindowMode::Mini && state.window_visible {
+                // Already in mini mode — hide
+                state.window_visible = false;
+                return with_main_window(|id| window::change_mode(id, window::Mode::Hidden));
+            } else {
+                // Switch to mini mode and show
+                state.window_mode = WindowMode::Mini;
+                state.window_visible = true;
+                return with_main_window(|id| {
+                    Task::batch([
+                        window::change_mode(id, window::Mode::Windowed),
+                        window::resize(id, MINI_SIZE),
+                        window::move_to(id, Point::new(1100.0, 24.0)),
+                        window::gain_focus(id),
+                    ])
+                });
+            }
+        }
+
+        // "Open HostForge" button in mini view → expand to full
+        Message::OpenFullApp => {
+            state.window_mode = WindowMode::Full;
+            state.window_visible = true;
+            return with_main_window(|id| {
+                Task::batch([
+                    window::change_mode(id, window::Mode::Windowed),
+                    window::resize(id, FULL_SIZE),
+                    window::gain_focus(id),
+                ])
+            });
+        }
+
+        // Tray menu "Show / Hide" → toggle main window
+        Message::TrayMenuShowHide => {
+            if state.window_visible && state.window_mode == WindowMode::Full {
+                state.window_visible = false;
+                return with_main_window(|id| window::change_mode(id, window::Mode::Hidden));
+            } else {
+                state.window_mode = WindowMode::Full;
+                state.window_visible = true;
+                return with_main_window(|id| {
+                    Task::batch([
+                        window::change_mode(id, window::Mode::Windowed),
+                        window::resize(id, FULL_SIZE),
+                        window::gain_focus(id),
+                    ])
+                });
+            }
+        }
+
+        // Red-X on window → hide to tray
+        Message::WindowCloseRequested(_id) => {
+            state.window_visible = false;
+            return with_main_window(|id| window::change_mode(id, window::Mode::Hidden));
+        }
+
+        Message::TrayQuit => return iced::exit(),
+
         Message::PollTray => {
             if let Some(tray) = &state.tray {
                 let actions = tray::poll_events(tray);
                 let mut tasks: Vec<Task<Message>> = Vec::new();
                 for action in actions {
                     match action {
-                        TrayAction::ToggleWindow => {
-                            state.window_visible = !state.window_visible;
-                            let visible = state.window_visible;
-                            tasks.push(iced::window::get_oldest().then(move |id| {
-                                if let Some(id) = id {
-                                    let mode = if visible {
-                                        iced::window::Mode::Windowed
-                                    } else {
-                                        iced::window::Mode::Hidden
-                                    };
-                                    iced::window::change_mode(id, mode)
-                                } else {
-                                    Task::none()
-                                }
-                            }));
-                        }
-                        TrayAction::Quit => {
-                            return iced::exit();
-                        }
+                        TrayAction::IconClicked => tasks.push(update(state, Message::TrayIconClicked)),
+                        TrayAction::ShowHide => tasks.push(update(state, Message::TrayMenuShowHide)),
+                        TrayAction::Quit => return iced::exit(),
                     }
                 }
                 if !tasks.is_empty() {
@@ -229,46 +300,39 @@ pub fn update(state: &mut AppState, message: Message) -> Task<Message> {
                 }
             }
         }
-        Message::TrayToggleWindow => {
-            state.window_visible = !state.window_visible;
-            let visible = state.window_visible;
-            return iced::window::get_oldest().then(move |id| {
-                if let Some(id) = id {
-                    let mode = if visible {
-                        iced::window::Mode::Windowed
-                    } else {
-                        iced::window::Mode::Hidden
-                    };
-                    iced::window::change_mode(id, mode)
-                } else {
-                    Task::none()
-                }
-            });
-        }
-        Message::TrayQuit => {
-            return iced::exit();
-        }
+
         Message::AddProfile
         | Message::OpenSearch
         | Message::OpenHistory
-        | Message::OpenSettings => {}
-        Message::HostsWritten(_) => {}
+        | Message::OpenSettings
+        | Message::HostsWritten(_) => {}
     }
 
     Task::none()
 }
 
 pub fn subscription(_state: &AppState) -> Subscription<Message> {
-    iced::time::every(std::time::Duration::from_millis(100)).map(|_| Message::PollTray)
+    let tray_poll =
+        iced::time::every(std::time::Duration::from_millis(100)).map(|_| Message::PollTray);
+
+    let window_events = iced::event::listen_with(|event, _status, id| match event {
+        Event::Window(window::Event::CloseRequested) => Some(Message::WindowCloseRequested(id)),
+        _ => None,
+    });
+
+    Subscription::batch([tray_poll, window_events])
 }
 
 pub fn view(state: &AppState) -> Element<'_, Message> {
+    if state.window_mode == WindowMode::Mini {
+        return mini::view(state);
+    }
+
     let rail = activity_rail::view();
     let content_pane = content::view(state);
 
     if state.sidebar_visible {
-        let sidebar_pane = sidebar::view(state);
-        row![rail, sidebar_pane, content_pane].into()
+        row![rail, sidebar::view(state), content_pane].into()
     } else {
         row![rail, content_pane].into()
     }

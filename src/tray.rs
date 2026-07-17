@@ -82,7 +82,8 @@ fn build_icon() -> Result<tray_icon::Icon, AppError> {
 }
 
 pub enum TrayAction {
-    ToggleWindow,
+    IconClicked,   // tray icon click → mini popup
+    ShowHide,      // menu item → toggle main window
     Quit,
 }
 
@@ -91,15 +92,15 @@ pub fn poll_events(tray: &Tray) -> Vec<TrayAction> {
 
     while let Ok(event) = MenuEvent::receiver().try_recv() {
         if event.id == tray.show_hide_id {
-            actions.push(TrayAction::ToggleWindow);
+            actions.push(TrayAction::ShowHide);
         } else if event.id == tray.quit_id {
             actions.push(TrayAction::Quit);
         }
     }
 
-    // Clicking the tray icon itself toggles the window
+    // Clicking the tray icon → mini popup
     while TrayIconEvent::receiver().try_recv().is_ok() {
-        actions.push(TrayAction::ToggleWindow);
+        actions.push(TrayAction::IconClicked);
     }
 
     actions
