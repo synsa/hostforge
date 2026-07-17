@@ -146,7 +146,6 @@ pub fn view<'a>(state: &'a AppState) -> Element<'a, Message> {
     let mut items: Vec<Element<'a, Message>> = Vec::new();
 
     // System Hosts row
-    let sys_enabled = state.hosts_writable;
     items.push(
         container(
             row![

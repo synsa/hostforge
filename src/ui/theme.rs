@@ -64,6 +64,7 @@ pub const TOGGLE_OFF_BG: Color = Color::from_rgb(
     0x51 as f32 / 255.0,
 );
 
+#[allow(dead_code)]
 pub const TOGGLE_ON_THUMB: Color = Color::WHITE;
 
 pub const TOGGLE_OFF_THUMB: Color = Color::from_rgb(

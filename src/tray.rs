@@ -98,9 +98,16 @@ pub fn poll_events(tray: &Tray) -> Vec<TrayAction> {
         }
     }
 
-    // Clicking the tray icon → mini popup
-    while TrayIconEvent::receiver().try_recv().is_ok() {
-        actions.push(TrayAction::IconClicked);
+    // Only respond to actual left-clicks on the tray icon, not hover/enter/leave/move
+    while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+        if let TrayIconEvent::Click {
+            button: tray_icon::MouseButton::Left,
+            button_state: tray_icon::MouseButtonState::Up,
+            ..
+        } = event
+        {
+            actions.push(TrayAction::IconClicked);
+        }
     }
 
     actions

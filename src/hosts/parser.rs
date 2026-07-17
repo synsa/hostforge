@@ -4,6 +4,7 @@ use std::path::Path;
 use crate::AppError;
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct HostEntry {
     pub ip: String,
     pub hostnames: Vec<String>,
@@ -14,6 +15,7 @@ pub struct HostEntry {
 #[derive(Debug, Clone)]
 pub struct ParsedHosts {
     pub system_entries: Vec<HostEntry>,
+    #[allow(dead_code)]
     pub enabled_block_names: Vec<String>,
 }
 

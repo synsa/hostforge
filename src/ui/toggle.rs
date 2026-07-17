@@ -1,6 +1,8 @@
+#![allow(dead_code)]
+
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path};
-use iced::{Element, Rectangle, Renderer, Theme};
+use iced::{Rectangle, Renderer, Theme};
 
 use crate::ui::theme as col;
 

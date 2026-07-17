@@ -38,6 +38,7 @@ pub struct AppState {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub enum Message {
     SelectSystemHosts,
     SelectProfile(Uuid),

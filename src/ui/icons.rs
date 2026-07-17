@@ -19,4 +19,5 @@ pub const ICON_CARET_DOWN:      &str = "\u{E136}"; // caret-down
 pub const ICON_CARET_RIGHT:     &str = "\u{E13A}"; // caret-right
 pub const ICON_MONITOR:         &str = "\u{E32E}"; // monitor
 pub const ICON_SIDEBAR:         &str = "\u{EC24}"; // sidebar-simple
+#[allow(dead_code)]
 pub const ICON_CLOSE:           &str = "\u{E4F6}"; // x
